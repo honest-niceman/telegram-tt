@@ -8,6 +8,7 @@ export enum ChatAnimationTypes {
 }
 
 export const ARCHIVE_ANIMATION_ID = 'archive';
+export const SNOOZED_ANIMATION_ID = 'snoozed';
 
 export function useChatAnimationType<T extends number | string>(
   orderDiffById: Record<T, number>,

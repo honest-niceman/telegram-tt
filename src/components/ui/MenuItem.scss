@@ -96,6 +96,17 @@
     color: var(--color-primary);
   }
 
+  .menu-item-hint {
+    flex-shrink: 0;
+
+    margin-inline-start: auto;
+    padding-inline-start: 1.5rem;
+
+    font-size: 0.8125rem;
+    font-weight: var(--font-weight-normal);
+    color: var(--color-text-secondary);
+  }
+
   &[dir="rtl"] {
     .icon {
       margin-right: 0;

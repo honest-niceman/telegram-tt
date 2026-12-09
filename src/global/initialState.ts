@@ -189,6 +189,12 @@ export const INITIAL_GLOBAL_STATE: GlobalState = {
     },
   },
 
+  snoozedChats: {
+    byChatId: {},
+    wokeAtByChatId: {},
+    wakeOnNewMessages: true,
+  },
+
   messages: {
     byChatId: {},
     sponsoredByChatId: {},

@@ -4,15 +4,19 @@ import type { GlobalState } from './types';
 
 import { EPHEMERAL_MESSAGE_TTL_SECONDS } from '../config';
 import { getServerTime } from '../util/serverTime';
+import { getNextSnoozeWakeDelayMs } from '../util/snooze';
 import { resetOpenedChannelShortpollState, syncOpenedShortpollChannelIds } from './openedChannelShortpoll';
 import { deleteEphemeralMessages, removePeerStory } from './reducers';
 import { selectTabState } from './selectors';
-import { getGlobal, setGlobal } from '.';
+import { getActions, getGlobal, setGlobal } from '.';
 
 const STORY_EXPIRATION_INTERVAL = 2 * 60 * 1000; // 2 min
 
 let intervals: number[] = [];
 let ephemeralExpirationTimer: number | undefined;
+let snoozeWakeTimer: number | undefined;
+let prevSnoozedByChatId: Record<string, number> | undefined;
+let focusedTabIds = new Set<number>();
 
 let prevGlobal: GlobalState | undefined;
 
@@ -37,6 +41,27 @@ addCallback((global: GlobalState) => {
   }
 
   syncOpenedShortpollChannelIds(global);
+
+  if (global.snoozedChats.byChatId !== prevSnoozedByChatId) {
+    prevSnoozedByChatId = global.snoozedChats.byChatId;
+    scheduleSnoozeWake(global);
+  }
+
+  let hasNewlyFocusedTab = false;
+  const nextFocusedTabIds = new Set<number>();
+  Object.values(global.byTabId).forEach((tabState) => {
+    if (!tabState.isBlurred) {
+      nextFocusedTabIds.add(tabState.id);
+      if (!focusedTabIds.has(tabState.id)) {
+        hasNewlyFocusedTab = true;
+      }
+    }
+  });
+  focusedTabIds = nextFocusedTabIds;
+
+  if (hasNewlyFocusedTab && getNextSnoozeWakeDelayMs(global.snoozedChats.byChatId) === 0) {
+    Promise.resolve().then(checkSnoozeWake);
+  }
 });
 
 function startIntervals(global: GlobalState) {
@@ -46,6 +71,15 @@ function startIntervals(global: GlobalState) {
   intervals.push(window.setInterval(checkStoryExpiration, STORY_EXPIRATION_INTERVAL));
   syncOpenedShortpollChannelIds(global);
   scheduleEphemeralExpiration(global);
+  prevSnoozedByChatId = global.snoozedChats.byChatId;
+  focusedTabIds = new Set(
+    Object.values(global.byTabId)
+      .filter((tabState) => !tabState.isBlurred)
+      .map((tabState) => tabState.id),
+  );
+  scheduleSnoozeWake(global);
+  window.addEventListener('focus', handleSnoozeVisibilityChange);
+  document.addEventListener('visibilitychange', handleSnoozeVisibilityChange);
 }
 
 function stopIntervals() {
@@ -54,6 +88,12 @@ function stopIntervals() {
   intervals = [];
   clearTimeout(ephemeralExpirationTimer);
   ephemeralExpirationTimer = undefined;
+  clearTimeout(snoozeWakeTimer);
+  snoozeWakeTimer = undefined;
+  prevSnoozedByChatId = undefined;
+  focusedTabIds.clear();
+  window.removeEventListener('focus', handleSnoozeVisibilityChange);
+  document.removeEventListener('visibilitychange', handleSnoozeVisibilityChange);
 }
 
 function checkStoryExpiration() {
@@ -114,4 +154,28 @@ function expireEphemeralMessages() {
 
   setGlobal(global);
   scheduleEphemeralExpiration(global);
+}
+
+export function scheduleSnoozeWake(global: GlobalState) {
+  clearTimeout(snoozeWakeTimer);
+  snoozeWakeTimer = undefined;
+
+  if (!selectTabState(global)?.isMasterTab) return;
+
+  const delay = getNextSnoozeWakeDelayMs(global.snoozedChats.byChatId);
+  if (delay === undefined) return;
+
+  snoozeWakeTimer = window.setTimeout(checkSnoozeWake, delay);
+}
+
+function checkSnoozeWake() {
+  const global = getGlobal();
+  if (!global.isInited || !selectTabState(global)?.isMasterTab) return;
+
+  getActions().wakeDueSnoozedChats();
+}
+
+function handleSnoozeVisibilityChange() {
+  if (document.hidden) return;
+  checkSnoozeWake();
 }

@@ -298,6 +298,9 @@ export default memo(withGlobal<OwnProps>(
         },
       },
       archiveSettings,
+      snoozedChats: {
+        byChatId: snoozedByChatId,
+      },
     } = global;
     const { animationLevel } = selectSharedSettings(global);
     const { shouldSkipHistoryAnimations, activeChatFolder, unreadOnlyFolderIds } = selectTabState(global);
@@ -311,7 +314,7 @@ export default memo(withGlobal<OwnProps>(
       unreadOnlyFolderIds,
       animationLevel,
       shouldSkipHistoryAnimations,
-      hasArchivedChats: Boolean(archived?.length),
+      hasArchivedChats: Boolean(archived?.some((chatId) => !snoozedByChatId[chatId])),
       hasArchivedStories: Boolean(archivedStories?.length),
       maxFolders: selectCurrentLimit(global, 'dialogFilters'),
       maxFolderInvites: selectCurrentLimit(global, 'chatlistInvites'),

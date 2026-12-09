@@ -36,6 +36,7 @@ import ArchivedChats from './ArchivedChats.async';
 import LeftMain from './main/LeftMain';
 import NewChat from './newChat/NewChat.async';
 import Settings from './settings/Settings.async';
+import SnoozedChats from './SnoozedChats.async';
 
 import './LeftColumn.scss';
 
@@ -74,6 +75,7 @@ enum ContentType {
   // eslint-disable-next-line @typescript-eslint/no-shadow
   Settings,
   Archived,
+  Snoozed,
 
   NewGroup,
 
@@ -132,6 +134,9 @@ function LeftColumn({
   switch (contentKey) {
     case LeftColumnContent.Archived:
       contentType = ContentType.Archived;
+      break;
+    case LeftColumnContent.Snoozed:
+      contentType = ContentType.Snoozed;
       break;
     case LeftColumnContent.Settings:
       contentType = ContentType.Settings;
@@ -434,13 +439,14 @@ function LeftColumn({
   useEffect(
     () => {
       const isArchived = contentKey === LeftColumnContent.Archived;
+      const isSnoozed = contentKey === LeftColumnContent.Snoozed;
       const isChatList = contentKey === LeftColumnContent.ChatList;
       const noChatOrPanelOpen = !isChatOpen && !isChatListPanelOpen;
       // We listen for escape key only in these cases:
-      // 1. When we are in archived chats and no chat or chat-list panel is open.
-      // 2. When we are in any other screen except chat list and archived chat list.
+      // 1. When we are in archived or snoozed chats and no chat or chat-list panel is open.
+      // 2. When we are in any other screen except chat list, archived, and snoozed chat lists.
       // 3. When we are in chat list and first chat folder is active and no chat or chat-list panel is open.
-      if ((isArchived && noChatOrPanelOpen) || (!isChatList && !isArchived)
+      if (((isArchived || isSnoozed) && noChatOrPanelOpen) || (!isChatList && !isArchived && !isSnoozed)
         || (isFirstChatFolderActive && noChatOrPanelOpen)) {
         return captureEscKeyListener(() => {
           handleReset();
@@ -532,6 +538,16 @@ function LeftColumn({
             isForumPanelOpen={isForumPanelOpen}
             archiveSettings={archiveSettings}
             isStoryRibbonShown={isArchivedStoryRibbonShown}
+          />
+        );
+      case ContentType.Snoozed:
+        return (
+          <SnoozedChats
+            isActive={isActive}
+            onReset={handleReset}
+            onTopicSearch={handleTopicSearch}
+            foldersDispatch={foldersDispatch}
+            isForumPanelOpen={isForumPanelOpen}
           />
         );
       case ContentType.Settings:

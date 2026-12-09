@@ -10,7 +10,7 @@ import {
 } from '../api/types';
 
 import {
-  ALL_FOLDER_ID, ARCHIVED_FOLDER_ID, DEBUG, SAVED_FOLDER_ID, SERVICE_NOTIFICATIONS_USER_ID,
+  ALL_FOLDER_ID, ARCHIVED_FOLDER_ID, DEBUG, SAVED_FOLDER_ID, SERVICE_NOTIFICATIONS_USER_ID, SNOOZED_FOLDER_ID,
 } from '../config';
 import { isChatCommunity } from '../global/helpers';
 import { getIsChatMuted, mergeNotifySettings } from '../global/helpers/notifications';
@@ -52,6 +52,8 @@ interface ChatSummary {
   isListedInSaved: boolean;
   isHiddenByCollapsedCommunity: boolean;
   isArchived: boolean;
+  isSnoozed: boolean;
+  snoozedUntil?: number;
   isMuted: boolean;
   isUnread: boolean;
   unreadCount?: number;
@@ -92,6 +94,8 @@ let prevGlobal: {
   notifyDefaults?: Record<ApiNotifyPeerType, ApiPeerNotifySettings>;
   notifyExceptions?: Record<number, ApiPeerNotifySettings>;
   threadsByChatId: Record<string, GlobalState['messages']['byChatId'][string]['threadsById'] | undefined>;
+  snoozedByChatId: Record<string, number>;
+  wokeAtByChatId: Record<string, number>;
 } = initials.prevGlobal;
 
 let prepared: {
@@ -192,8 +196,11 @@ export function getAllNotificationsCount() {
   return getUnreadCounters()[ALL_FOLDER_ID]?.notificationsCount || 0;
 }
 
-export function getOrderKey(chatId: string, isForSaved?: boolean) {
+export function getOrderKey(chatId: string, isForSaved?: boolean, isForSnoozed?: boolean) {
   const summary = prepared.chatSummariesById.get(chatId)!;
+  if (isForSnoozed) {
+    return summary.snoozedUntil || 0;
+  }
   return isForSaved ? summary.orderInSaved : summary.orderInAll;
 }
 
@@ -257,6 +264,9 @@ export function updateFolderManager(global: GlobalState) {
   const areUsersChanged = global.users.byId !== prevGlobal.usersById;
   const areNotifyDefaultsChanged = selectNotifyDefaults(global) !== prevGlobal.notifyDefaults;
   const areNotifyExceptionsChanged = global.chats.notifyExceptionById !== prevGlobal.notifyExceptions;
+  const areSnoozedChatsChanged = global.snoozedChats.byChatId !== prevGlobal.snoozedByChatId;
+  const areWokeChatsChanged = global.snoozedChats.wokeAtByChatId !== prevGlobal.wokeAtByChatId;
+  const isSnoozedFolderMissing = !prepared.folderSummariesById[SNOOZED_FOLDER_ID];
   const allRelevantChatIds = unique([
     ...global.chats.listIds.active || [],
     ...global.chats.listIds.archived || [],
@@ -281,6 +291,7 @@ export function updateFolderManager(global: GlobalState) {
     isAllFolderChanged || isArchivedFolderChanged || isSavedFolderChanged || areFoldersChanged
     || areChatsChanged || areUsersChanged || areTopicsChanged || areNotifyDefaultsChanged || areNotifyExceptionsChanged
     || areSavedLastMessageIdsChanged || areAllLastMessageIdsChanged || areThreadsByChatChanged
+    || areSnoozedChatsChanged || areWokeChatsChanged || isSnoozedFolderMissing
   )
   ) {
     if (affectedFolderIds.length) {
@@ -294,7 +305,12 @@ export function updateFolderManager(global: GlobalState) {
   const prevArchivedFolderListIds = prevGlobal.archivedFolderListIds;
   const prevSavedFolderListIds = prevGlobal.savedFolderListIds;
 
-  updateFolders(global, isAllFolderChanged, isArchivedFolderChanged, isSavedFolderChanged, areFoldersChanged);
+  const changedFolders = updateFolders(
+    global, isAllFolderChanged, isArchivedFolderChanged, isSavedFolderChanged, areFoldersChanged,
+  );
+  if (changedFolders.length) {
+    affectedFolderIds = affectedFolderIds.concat(changedFolders);
+  }
 
   affectedFolderIds = affectedFolderIds.concat(updateChats(
     global,
@@ -431,6 +447,11 @@ function updateFolders(
     prevGlobal.foldersById = newFoldersById;
   }
 
+  if (!prepared.folderSummariesById[SNOOZED_FOLDER_ID]) {
+    prepared.folderSummariesById[SNOOZED_FOLDER_ID] = { id: SNOOZED_FOLDER_ID };
+    changedFolders.push(SNOOZED_FOLDER_ID);
+  }
+
   return changedFolders;
 }
 
@@ -471,6 +492,8 @@ function updateChats(
   const newNotifyDefaults = selectNotifyDefaults(global);
   const newNotifyExceptions = global.chats.notifyExceptionById;
   const newMessageStoresByChatId = global.messages.byChatId;
+  const newSnoozedByChatId = global.snoozedChats.byChatId;
+  const newWokeAtByChatId = global.snoozedChats.wokeAtByChatId;
   const folderSummaries = Object.values(prepared.folderSummariesById);
   const affectedFolderIds = new Set<number>();
 
@@ -508,9 +531,9 @@ function updateChats(
     }
 
     const { linkedCommunityId } = chat;
-    if (!linkedCommunityId) return;
+    if (!linkedCommunityId || newSnoozedByChatId[chatId]) return;
 
-    const order = selectChatLastMessage(global, chatId)?.date || 0;
+    const order = Math.max(selectChatLastMessage(global, chatId)?.date || 0, newWokeAtByChatId[chatId] || 0);
     if (order > (communityOrderById[linkedCommunityId] || 0)) {
       communityOrderById[linkedCommunityId] = order;
     }
@@ -528,6 +551,8 @@ function updateChats(
       && newAllLastMessageIds?.[chatId] === prevGlobal.lastAllMessageIds?.[chatId]
       && newSavedLastMessageIds?.[chatId] === prevGlobal.lastSavedMessageIds?.[chatId]
       && newMessageStoresByChatId[chatId]?.threadsById === prevGlobal.threadsByChatId[chatId]
+      && newSnoozedByChatId[chatId] === prevGlobal.snoozedByChatId[chatId]
+      && newWokeAtByChatId[chatId] === prevGlobal.wokeAtByChatId[chatId]
       // A community's order derives from its members, which may change independently
       && !(chat && isChatCommunity(chat))
       // A member chat's visibility derives from its community's collapsed state
@@ -591,6 +616,8 @@ function updateChats(
   prevGlobal.lastSavedMessageIds = newSavedLastMessageIds;
   prevGlobal.notifyDefaults = newNotifyDefaults;
   prevGlobal.notifyExceptions = newNotifyExceptions;
+  prevGlobal.snoozedByChatId = newSnoozedByChatId;
+  prevGlobal.wokeAtByChatId = newWokeAtByChatId;
   prevGlobal.threadsByChatId = allIds.reduce((acc, chatId) => {
     acc[chatId] = newMessageStoresByChatId[chatId]?.threadsById;
     return acc;
@@ -641,9 +668,12 @@ function buildChatSummary<T extends GlobalState>(
     !lastMessage || lastMessage.content.action?.type === 'historyClear'
   );
 
+  const snoozedUntil = global.snoozedChats.byChatId[id];
+  const wokeAt = global.snoozedChats.wokeAtByChatId[id];
+
   const orderInAll = isCommunity && communityOrder
     ? communityOrder
-    : Math.max(chat.creationDate || 0, draft?.date || 0, lastMessage?.date || 0);
+    : Math.max(chat.creationDate || 0, draft?.date || 0, lastMessage?.date || 0, wokeAt || 0);
 
   const lastMessageInSaved = selectChatLastMessage(global, chat.id, 'saved');
   const orderInSaved = lastMessageInSaved?.date || 0;
@@ -658,6 +688,8 @@ function buildChatSummary<T extends GlobalState>(
     isListedInSaved: !isRemovedFromSaved,
     isHiddenByCollapsedCommunity,
     isArchived: folderId === ARCHIVED_FOLDER_ID,
+    isSnoozed: Boolean(snoozedUntil),
+    snoozedUntil,
     isMuted: getIsChatMuted(chat, notifyDefaults, notifyException),
     isUnread: Boolean(unreadCount || unreadMentionsCount || hasUnreadMark),
     unreadCount,
@@ -709,6 +741,14 @@ function isChatInFolder(
   chatSummary: ChatSummary,
   folderSummary: FolderSummary,
 ) {
+  if (folderSummary.id === SNOOZED_FOLDER_ID) {
+    return chatSummary.isListedInAll && chatSummary.isSnoozed;
+  }
+
+  if (chatSummary.isSnoozed && folderSummary.id !== SAVED_FOLDER_ID) {
+    return false;
+  }
+
   const isListed = folderSummary.id === SAVED_FOLDER_ID ? chatSummary.isListedInSaved : chatSummary.isListedInAll;
   if (!isListed) {
     return false;
@@ -916,9 +956,21 @@ function buildFolderOrderedIds(folderId: number) {
   } = results;
 
   const isSavedFolder = folderId === SAVED_FOLDER_ID;
+  const allListIds = prevOrderedIds || (chatIds && Array.from(chatIds)) || [];
+
+  if (folderId === SNOOZED_FOLDER_ID) {
+    const sortedSnoozedIds = [...allListIds].sort((chatId1: string, chatId2: string) => {
+      return (getOrderKey(chatId1, false, true) - getOrderKey(chatId2, false, true))
+        || (getOrderKey(chatId2) - getOrderKey(chatId1));
+    });
+
+    return {
+      pinnedCount: 0,
+      orderedIds: sortedSnoozedIds,
+    };
+  }
 
   const sortedPinnedIds = chatIds ? orderedPinnedIds?.filter((id) => chatIds.has(id)) : orderedPinnedIds;
-  const allListIds = prevOrderedIds || (chatIds && Array.from(chatIds)) || [];
   const notPinnedIds = pinnedChatIds ? allListIds.filter((id) => !pinnedChatIds.has(id)) : allListIds;
   const sortedNotPinnedIds = notPinnedIds.sort((chatId1: string, chatId2: string) => {
     return getOrderKey(chatId2, isSavedFolder) - getOrderKey(chatId1, isSavedFolder);
@@ -1008,7 +1060,7 @@ function buildCommunityMemberSummariesById(folderId: number, orderedIds: string[
   return Array.from(prepared.chatSummariesById.values()).reduce<Record<string, ChatSummary[]>>((acc, chatSummary) => {
     const { linkedCommunityId } = chatSummary;
     if (
-      !chatSummary.isListedInAll || !chatSummary.isHiddenByCollapsedCommunity
+      !chatSummary.isListedInAll || !chatSummary.isHiddenByCollapsedCommunity || chatSummary.isSnoozed
       || !linkedCommunityId || !orderedIdSet.has(linkedCommunityId)
     ) {
       return acc;
@@ -1028,6 +1080,8 @@ function buildInitials() {
       usersById: {},
       topicsInfoById: {},
       threadsByChatId: {},
+      snoozedByChatId: {},
+      wokeAtByChatId: {},
     },
 
     prepared: {

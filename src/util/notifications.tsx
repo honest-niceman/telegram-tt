@@ -28,6 +28,7 @@ import { buildMessagePreview, previewToPlainText } from '../global/helpers/previ
 import {
   selectCurrentMessageList,
   selectCustomEmoji,
+  selectIsChatSnoozed,
   selectIsChatWithSelf,
   selectNotifyDefaults,
   selectNotifyException,
@@ -196,6 +197,10 @@ export async function subscribe() {
 
 function checkIfShouldNotify(chat: ApiChat, message: Partial<ApiMessage>) {
   const global = getGlobal();
+  if (selectIsChatSnoozed(global, chat.id)) {
+    return false;
+  }
+
   const notifyDefaults = selectNotifyDefaults(global);
   const notifyException = getChatNotifyException(global, chat);
   const isChatMuted = getIsChatMuted(chat, notifyDefaults, notifyException);
@@ -473,4 +478,59 @@ export function notifyClientReady() {
   navigator.serviceWorker.controller.postMessage({
     type: 'clientReady',
   });
+}
+
+export async function notifyAboutSnoozeWake(chat: ApiChat) {
+  const global = getGlobal();
+  if (document.hasFocus()) return;
+
+  const { hasWebNotifications } = selectSettingsKeys(global);
+  const isChatSilent = getIsChatSilent(
+    chat, selectNotifyDefaults(global), getChatNotifyException(global, chat),
+  );
+  const areNotificationsSupported = checkIfNotificationsSupported();
+
+  if (!hasWebNotifications || !areNotificationsSupported) {
+    if (!isChatSilent && !IS_TAURI) {
+      playNotifySoundDebounced(`snooze_${chat.id}`);
+    }
+    return;
+  }
+
+  const lang = getTranslationFn();
+  const isScreenLocked = Boolean(global.passcode.isScreenLocked);
+  const title = isScreenLocked ? APP_NAME : getChatTitle(lang, chat, chat.id === global.currentUserId);
+  const icon = isScreenLocked ? undefined : await getAvatar(chat);
+
+  const options: NotificationOptions = {
+    body: lang('SnoozeWakeNotificationBody'),
+    icon,
+    badge: icon,
+    tag: `snooze_${chat.id}`,
+  };
+
+  let notification: Notification;
+  try {
+    notification = new Notification(title, options);
+  } catch {
+    // Some mobile browsers only allow notifications from the service worker
+    void navigator.serviceWorker?.ready
+      .then((registration) => registration.showNotification(title, options))
+      .catch(() => undefined);
+    if (!isChatSilent && !IS_TAURI) {
+      playNotifySoundDebounced(`snooze_${chat.id}`);
+    }
+    return;
+  }
+
+  notification.onclick = () => {
+    notification.close();
+    getActions().openChat({ id: chat.id, shouldReplaceHistory: true });
+    window.focus?.();
+  };
+
+  notification.onshow = () => {
+    if (isChatSilent || IS_TAURI) return;
+    playNotifySoundDebounced(`snooze_${chat.id}`);
+  };
 }

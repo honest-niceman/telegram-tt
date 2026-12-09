@@ -4,7 +4,12 @@ import type { ApiChat, ApiCommunityLinkedPeer, ApiMessage } from '../../../../ap
 import type { GlobalState } from '../../../../global/types';
 
 import { getCommunityPeerDate, getIsCommunityPeerJoined } from '../../../../global/helpers';
-import { selectChat, selectChatLastMessage, selectIsChatUnread } from '../../../../global/selectors';
+import {
+  selectChat,
+  selectChatLastMessage,
+  selectIsChatSnoozed,
+  selectIsChatUnread,
+} from '../../../../global/selectors';
 
 import { useShallowSelector } from '../../../../hooks/data/useSelector';
 
@@ -35,6 +40,11 @@ export default function useCommunityMembers(linkedPeers?: ApiCommunityLinkedPeer
   ) : selectNoPeers), [linkedPeers]);
   const unreadFlags = useShallowSelector(unreadFlagsSelector);
 
+  const snoozedFlagsSelector = useMemo(() => (linkedPeers ? (global: GlobalState) => (
+    linkedPeers.map(({ peerId }) => selectIsChatSnoozed(global, peerId))
+  ) : selectNoPeers), [linkedPeers]);
+  const snoozedFlags = useShallowSelector(snoozedFlagsSelector);
+
   return useMemo(() => {
     if (!linkedPeers) return undefined;
 
@@ -43,7 +53,7 @@ export default function useCommunityMembers(linkedPeers?: ApiCommunityLinkedPeer
     linkedPeers.forEach(({ peerId }, i) => {
       const peer = peers?.[i];
       const lastMessage = lastMessages?.[i];
-      if (!peer || !getIsCommunityPeerJoined(peer, lastMessage)) return;
+      if (!peer || snoozedFlags?.[i] || !getIsCommunityPeerJoined(peer, lastMessage)) return;
 
       if (lastMessage && (!latestMessage || lastMessage.date > latestMessage.date)) {
         latestMessage = lastMessage;
@@ -71,5 +81,5 @@ export default function useCommunityMembers(linkedPeers?: ApiCommunityLinkedPeer
       lastMessageChatId: lastMessageChatId ?? members[0]?.id,
       unreadCount: members.filter(({ isUnread }) => isUnread).length,
     };
-  }, [linkedPeers, peers, lastMessages, unreadFlags]);
+  }, [linkedPeers, peers, lastMessages, unreadFlags, snoozedFlags]);
 }

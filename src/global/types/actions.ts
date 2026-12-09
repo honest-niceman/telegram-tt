@@ -4029,6 +4029,21 @@ export interface ActionPayloads {
     videoTime?: number;
   } & WithTabId;
   resetMessageMediaEditorRequest: WithTabId | undefined;
+
+  snoozeChat: {
+    chatId: string;
+    snoozedUntil: number;
+    isSilent?: boolean;
+    expectedSnoozedUntil?: number;
+  } & WithTabId;
+  unsnoozeChat: {
+    chatId: string;
+    expectedSnoozedUntil?: number;
+  } & WithTabId;
+  setSnoozeWakeOnNewMessages: {
+    value: boolean;
+  };
+  wakeDueSnoozedChats: undefined;
 }
 
 export interface RequiredActionPayloads {

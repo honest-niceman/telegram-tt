@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { configDefaults, defineConfig, mergeConfig } from 'vitest/config';
 
 import viteConfig from './vite.config.ts';
@@ -12,7 +13,7 @@ export default defineConfig(async (configEnv) => mergeConfig(
     },
     test: {
       environment: 'jsdom',
-      setupFiles: ['./tests/init.ts'],
+      setupFiles: existsSync('./tests/init.ts') ? ['./tests/init.ts'] : [],
       // Agent worktrees under `.claude/` hold stale copies of the tests
       exclude: [...configDefaults.exclude, '.claude/**'],
     },

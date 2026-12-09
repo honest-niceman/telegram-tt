@@ -3765,6 +3765,21 @@ export interface LangPair {
   'SettingsKeywordsLogOut': undefined;
   'SettingsKeywordsShortcuts': undefined;
   'SettingsSearchEmpty': undefined;
+  'Snooze': undefined;
+  'SnoozeIn1Hour': undefined;
+  'SnoozeIn3Hours': undefined;
+  'SnoozeTomorrowMorning': undefined;
+  'SnoozeNextWeek': undefined;
+  'SnoozePickDateTime': undefined;
+  'SnoozePickFutureTime': undefined;
+  'SnoozeUnsnooze': undefined;
+  'SnoozeChangeTime': undefined;
+  'SnoozeWakeNotificationBody': undefined;
+  'SnoozedChats': undefined;
+  'SnoozeWakeOnNewMessages': undefined;
+  'SnoozeWakeOnNewMessagesHint': undefined;
+  'SnoozedChatsEmptyTitle': undefined;
+  'SnoozedChatsEmptyText': undefined;
 }
 
 export interface LangPairWithVariables<V = LangVariable> {
@@ -6364,6 +6379,12 @@ export interface LangPairWithVariables<V = LangVariable> {
   'VoiceChatJoinConfirmChannel': {
     'chat': V;
   };
+  'SnoozeChatToast': {
+    'time': V;
+  };
+  'SnoozeChatWokeToast': {
+    'chat': V;
+  };
 }
 
 export interface LangPairPlural {
@@ -7169,6 +7190,9 @@ export interface LangPairPluralWithVariables<V = LangVariable> {
   'PageTitleNotifications': {
     'count': V;
   };
+  'SnoozeChatsWokeToast': {
+    'count': V;
+  };
 }
 
 export interface LangKeyGroups {
@@ -7489,7 +7513,8 @@ export interface LangKeyGroups {
       | 'StealthModeOnHint'
       | 'GiftAuctionTimeLeft'
       | 'ChannelBoostErrorBoostTooOftenText'
-      | 'LiveLocationUpdatedYesterdayAt';
+      | 'LiveLocationUpdatedYesterdayAt'
+      | 'SnoozeChatToast';
     variables: 'time';
   };
   'date,time': {
@@ -7515,7 +7540,8 @@ export interface LangKeyGroups {
       | 'StarsNeededTextReactions'
       | 'StarsReactionText'
       | 'VoiceChatJoinConfirm'
-      | 'VoiceChatJoinConfirmChannel';
+      | 'VoiceChatJoinConfirmChannel'
+      | 'SnoozeChatWokeToast';
     variables: 'chat';
   };
   'action': {
@@ -9047,7 +9073,8 @@ export interface LangPluralKeyGroups {
       | 'Views'
       | 'Voice'
       | 'SeenByUsers'
-      | 'PageTitleNotifications';
+      | 'PageTitleNotifications'
+      | 'SnoozeChatsWokeToast';
     variables: 'count';
   };
   'index': {

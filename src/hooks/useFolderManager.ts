@@ -10,13 +10,23 @@ import {
   getUnreadOrderedIds,
 } from '../util/folderManager';
 import useForceUpdate from './useForceUpdate';
+import { useStateRef } from './useStateRef';
 
-export function useFolderManagerForOrderedIds(folderId: number) {
+export function useFolderManagerForOrderedIds(folderId: number, isDisabled?: boolean) {
   const forceUpdate = useForceUpdate();
+  const orderedIds = !isDisabled ? getOrderedIds(folderId) : undefined;
+  const orderedIdsRef = useStateRef(orderedIds);
 
-  useEffect(() => addOrderedIdsCallback(folderId, forceUpdate), [folderId, forceUpdate]);
+  useEffect(() => {
+    if (isDisabled) return undefined;
 
-  return getOrderedIds(folderId);
+    // An update that lands between render and this subscription would otherwise be lost
+    if (getOrderedIds(folderId) !== orderedIdsRef.current) forceUpdate();
+
+    return addOrderedIdsCallback(folderId, forceUpdate);
+  }, [folderId, forceUpdate, isDisabled, orderedIdsRef]);
+
+  return orderedIds;
 }
 
 export function useFolderManagerForUnreadCounters() {

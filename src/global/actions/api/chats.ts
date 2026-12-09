@@ -78,6 +78,7 @@ import {
   addUsers,
   addUserStatuses,
   batchMessageStoreUpdates,
+  clearChatWokeAt,
   deleteChatMessages,
   deletePeerPhoto,
   deleteTopic,
@@ -2847,6 +2848,7 @@ addActionHandler('openForumPanel', (global, actions, payload): ActionReturnType 
   const { chatId, tabId = getCurrentTabId() } = payload;
   actions.toggleStoryRibbon({ isShown: false, tabId });
   actions.toggleStoryRibbon({ isShown: false, isArchived: true, tabId });
+  global = clearChatWokeAt(global, chatId);
   return updateTabState(global, {
     forumPanelChatId: chatId,
   }, tabId);

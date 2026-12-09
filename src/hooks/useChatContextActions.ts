@@ -15,11 +15,32 @@ import { IS_TAURI } from '../util/browser/globalEnvironment';
 import { IS_OPEN_IN_NEW_TAB_SUPPORTED } from '../util/browser/windowEnvironment';
 import { isUserId } from '../util/entities/ids';
 import { compact } from '../util/iteratees';
+import { secondsToDate } from '../util/localization/dateFormat';
+import { getServerTime } from '../util/serverTime';
+import {
+  formatSnoozeTime,
+  getSnoozePresetTimestamp,
+  SNOOZE_PRESET_KEYS,
+  type SnoozePresetKey,
+} from '../util/snooze';
 import useSelector from './data/useSelector';
 import useLang from './useLang';
 
 // Rows without a value to select share one selector instead of each running its own on every global update
 const selectNothing = () => undefined;
+
+type SnoozePresetLangKey =
+  | 'SnoozeIn1Hour'
+  | 'SnoozeIn3Hours'
+  | 'SnoozeTomorrowMorning'
+  | 'SnoozeNextWeek';
+
+const SNOOZE_PRESET_LABEL_KEYS: Record<SnoozePresetKey, SnoozePresetLangKey> = {
+  in1Hour: 'SnoozeIn1Hour',
+  in3Hours: 'SnoozeIn3Hours',
+  tomorrowMorning: 'SnoozeTomorrowMorning',
+  nextWeek: 'SnoozeNextWeek',
+};
 
 const useChatContextActions = ({
   chat,
@@ -27,6 +48,7 @@ const useChatContextActions = ({
   folderId,
   isPinned,
   isMuted,
+  snoozedUntil,
   canChangeFolder,
   isSavedDialog,
   currentUserId,
@@ -37,6 +59,7 @@ const useChatContextActions = ({
   handleDelete,
   handleMute,
   handleUnmute,
+  handleSnoozeCustom,
   handleChatFolderChange,
   handleReport,
 }: {
@@ -45,6 +68,7 @@ const useChatContextActions = ({
   folderId?: number;
   isPinned?: boolean;
   isMuted?: boolean;
+  snoozedUntil?: number;
   canChangeFolder?: boolean;
   isSavedDialog?: boolean;
   currentUserId?: string;
@@ -55,6 +79,7 @@ const useChatContextActions = ({
   handleDelete?: NoneToVoidFunction;
   handleMute?: NoneToVoidFunction;
   handleUnmute?: NoneToVoidFunction;
+  handleSnoozeCustom?: NoneToVoidFunction;
   handleChatFolderChange: NoneToVoidFunction;
   handleReport?: NoneToVoidFunction;
 }, isInSearch = false) => {
@@ -66,6 +91,8 @@ const useChatContextActions = ({
     markChatUnread,
     openChatInNewTab,
     openQuickPreview,
+    snoozeChat,
+    unsnoozeChat,
   } = getActions();
 
   const lang = useLang();
@@ -187,6 +214,57 @@ const useChatContextActions = ({
         handler: handleMute,
       };
 
+    const buildSnoozeSubmenu = (): MenuItemContextAction[] => {
+      const nowSeconds = getServerTime();
+      const nowMs = nowSeconds * 1000;
+      const anchorDate = secondsToDate(nowSeconds);
+
+      const presetItems: MenuItemContextAction[] = SNOOZE_PRESET_KEYS.map((preset) => {
+        const until = getSnoozePresetTimestamp(preset, nowMs);
+        return {
+          title: lang(SNOOZE_PRESET_LABEL_KEYS[preset]),
+          icon: 'clock',
+          hint: formatSnoozeTime(lang, until, anchorDate),
+          handler: () => snoozeChat({ chatId: chat.id, snoozedUntil: until }),
+        };
+      });
+
+      if (!handleSnoozeCustom) {
+        return presetItems;
+      }
+
+      return [
+        ...presetItems,
+        { isSeparator: true, key: 'snooze-custom-separator' },
+        {
+          title: lang('SnoozePickDateTime'),
+          icon: 'calendar',
+          handler: handleSnoozeCustom,
+        },
+      ];
+    };
+
+    const snoozeActions: MenuItemContextAction[] = snoozedUntil
+      ? [
+        {
+          title: lang('SnoozeUnsnooze'),
+          icon: 'timer-off',
+          handler: () => unsnoozeChat({ chatId: chat.id }),
+        },
+        {
+          title: lang('SnoozeChangeTime'),
+          icon: 'clock-edit',
+          submenu: buildSnoozeSubmenu,
+        },
+      ]
+      : [
+        {
+          title: lang('Snooze'),
+          icon: 'clock',
+          submenu: buildSnoozeSubmenu,
+        },
+      ];
+
     // A community has no message history, so most chat actions do not apply
     if (isChatCommunity(chat)) {
       return compact([actionPin, actionMute]);
@@ -229,6 +307,7 @@ const useChatContextActions = ({
 
     const isInFolder = folderId !== undefined;
     const canManageListPlacement = !(isInCommunityPanel && isLinkedCommunityCollapsed);
+    const canSnooze = !isSelf && !isServiceNotifications && canManageListPlacement;
 
     return compact<MenuItemContextAction>([
       actionOpenInNewTab,
@@ -236,17 +315,18 @@ const useChatContextActions = ({
       canManageListPlacement && actionAddToFolder,
       actionMarkAsRead,
       actionMarkAsUnread,
-      canManageListPlacement && actionPin,
+      canManageListPlacement && !snoozedUntil && actionPin,
       !isSelf && actionMute,
-      !isSelf && !isServiceNotifications && !isInFolder && canManageListPlacement && actionArchive,
+      ...(canSnooze ? snoozeActions : []),
+      !isSelf && !isServiceNotifications && !isInFolder && canManageListPlacement && !snoozedUntil && actionArchive,
       actionReport,
       actionDelete,
     ]);
   }, [
     chat, isPreview, lang, isSavedDialog, isResolvedPinned, deleteTitle, handleDelete, canChangeFolder,
-    handleChatFolderChange, isMuted, handleUnmute, handleMute, isInSearch, chatReadState, topicsReadStates,
-    handleReport, user, folderId, isSelf, isServiceNotifications, currentUserId, isInCommunityPanel,
-    isLinkedCommunityCollapsed,
+    handleChatFolderChange, isMuted, handleUnmute, handleMute, snoozedUntil, handleSnoozeCustom, isInSearch,
+    chatReadState, topicsReadStates, handleReport, user, folderId, isSelf, isServiceNotifications, currentUserId,
+    isInCommunityPanel, isLinkedCommunityCollapsed,
   ]);
 
   return preparedActions;

@@ -22,8 +22,10 @@ import './ListItem.scss';
 type MenuItemContextActionItem = {
   title: string;
   icon: IconName;
+  hint?: string;
   destructive?: boolean;
   handler?: () => void;
+  submenu?: MenuItemContextAction[] | (() => MenuItemContextAction[]);
 };
 
 type MenuItemContextActionSeparator = {
@@ -64,6 +66,9 @@ interface OwnProps {
   menuBubbleClassName?: string;
   href?: string;
   nonInteractive?: boolean;
+  hasKeyboardActivation?: boolean;
+  role?: string;
+  ariaChecked?: boolean;
   onClick?: (e: React.MouseEvent<HTMLElement>, arg?: any) => void;
   clickArg?: any;
   onMouseDown?: (e: React.MouseEvent<HTMLDivElement>) => void;
@@ -101,6 +106,9 @@ const ListItem = ({
   withPortalForMenu,
   href,
   nonInteractive,
+  hasKeyboardActivation,
+  role: customRole,
+  ariaChecked,
   onClick,
   clickArg,
   onMouseDown,
@@ -117,7 +125,7 @@ const ListItem = ({
 
   const {
     isTouched, role, tabIndex, ariaDisabled,
-    handleClick, handleMouseDown, handleContextMenu: handleButtonContextMenu,
+    handleClick, handleMouseDown, handleKeyDown, handleKeyUp, handleContextMenu: handleButtonContextMenu,
   } = useListItemInteraction<HTMLElement, any>({
     isDisabled: disabled,
     isInactive: inactive,
@@ -126,6 +134,7 @@ const ListItem = ({
     href,
     clickArg,
     hasContextMenu: Boolean(contextActions),
+    hasKeyboardActivation,
     onClick,
     onBeforeContextMenu: contextMenu.handleBeforeContextMenu,
     onOpenContextMenu: contextMenu.handleContextMenu,
@@ -179,7 +188,7 @@ const ListItem = ({
     >
       <ButtonElementTag
         className={buildClassName('ListItem-button', isTouched && 'active', buttonClassName)}
-        role={role}
+        role={customRole ?? role}
         href={href}
         // @ts-expect-error TS requires specific types for refs
         ref={buttonRef}
@@ -187,7 +196,10 @@ const ListItem = ({
         tabIndex={tabIndex}
         onClick={handleClick}
         onMouseDown={handleMouseDown}
+        onKeyDown={handleKeyDown}
+        onKeyUp={handleKeyUp}
         onContextMenu={handleButtonContextMenu}
+        aria-checked={ariaChecked}
         aria-disabled={ariaDisabled}
       >
         {!disabled && !inactive && ripple && (

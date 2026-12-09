@@ -1079,6 +1079,13 @@ export type ApiUpdateWebPage = {
   webPage: ApiWebPage;
 };
 
+export type ApiUpdateDialogSnooze = {
+  '@type': 'updateDialogSnooze';
+  chatId: string;
+  snoozedUntil?: number;
+  wokeByTimer?: boolean;
+};
+
 export type ApiUpdate = (
   ApiUpdateReady | ApiUpdateSession | ApiUpdateWebAuthTokenFailed | ApiUpdateRequestUserUpdate |
   ApiUpdateAuthorizationState | ApiUpdateAuthorizationError | ApiUpdateConnectionState | ApiUpdateCurrentUser |
@@ -1130,6 +1137,7 @@ export type ApiUpdate = (
   | ApiUpdateAiComposeTones | ApiUpdateWalletState | ApiUpdateWalletActivity
   | ApiUpdateWalletSentTransaction | ApiUpdateWalletGaslessInfo
   | ApiUpdateWalletTonConnectSession | ApiUpdateWalletTonConnectPendingDisconnect
+  | ApiUpdateDialogSnooze
 );
 
 export type OnApiUpdate = (update: ApiUpdate) => void;

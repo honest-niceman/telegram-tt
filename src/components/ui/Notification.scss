@@ -65,6 +65,10 @@
     overflow-wrap: anywhere;
   }
 
+  &.snooze-toast .content {
+    text-wrap: balance;
+  }
+
   &.bold-link b {
     cursor: var(--custom-cursor, pointer);
     color: var(--color-primary);

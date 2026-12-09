@@ -340,6 +340,7 @@ export enum LeftColumnContent {
   Settings,
   Contacts,
   Archived,
+  Snoozed,
   NewChannelStep1,
   NewChannelStep2,
   NewGroupStep1,

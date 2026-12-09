@@ -3,16 +3,21 @@ import type { ActionReturnType } from '../../types';
 import { MAIN_THREAD_ID } from '../../../api/types';
 
 import { ARCHIVED_FOLDER_ID, MAX_ACTIVE_PINNED_CHATS, SERVICE_NOTIFICATIONS_USER_ID } from '../../../config';
+import { updateFolderManager } from '../../../util/folderManager';
 import { buildCollectionByKey, omit } from '../../../util/iteratees';
 import { isLocalMessageId } from '../../../util/keys/messageKey';
 import { closeMessageNotifications, notifyAboutMessage } from '../../../util/notifications';
+import { getServerTime } from '../../../util/serverTime';
+import { shouldWakeOnIncomingMessage } from '../../../util/snooze';
 import { checkIfHasUnreadReactions, isChatChannel } from '../../helpers';
 import {
   addActionHandler, getGlobal, setGlobal,
 } from '../../index';
+import { scheduleSnoozeWake } from '../../intervals';
 import {
   addChatListIds,
   addUnreadMention,
+  clearChatSnooze,
   deleteChatMessages,
   deletePeerPhoto,
   leaveChat,
@@ -20,6 +25,7 @@ import {
   replaceChatMessages,
   replacePeerPhotos,
   replacePinnedTopicIds,
+  setChatSnooze,
   updateAiChatStyle,
   updateChat,
   updateChatFullInfo,
@@ -39,10 +45,13 @@ import {
   selectCommonBoxChatId,
   selectCurrentMessageList,
   selectIsChatListed,
+  selectIsChatSnoozed,
   selectPeer,
   selectTabState,
+  selectWakeOnNewMessages,
 } from '../../selectors';
 import { selectThreadLocalStateParam, selectThreadReadState } from '../../selectors/threads';
+import { wakeSnoozedChatsByTimer } from '../ui/snooze';
 
 const TYPING_STATUS_CLEAR_DELAY = 6000; // 6 seconds
 const INVALIDATE_FULL_CHAT_FIELDS = new Set<keyof ApiChat>([
@@ -241,6 +250,16 @@ addActionHandler('apiUpdate', (global, actions, update): ActionReturnType => {
         return undefined;
       }
 
+      if (shouldWakeOnIncomingMessage({
+        isSnoozed: selectIsChatSnoozed(global, chatId),
+        // `isOur` is false for own messages sent on behalf of a channel
+        isOutgoing: Boolean(isOur || message.isOutgoing),
+        wakeOnNewMessages: selectWakeOnNewMessages(global),
+      })) {
+        global = clearChatSnooze(global, chatId);
+        scheduleSnoozeWake(global);
+      }
+
       const hasMention = Boolean(message.hasUnreadMention);
 
       if (!isLocal || chat.id === SERVICE_NOTIFICATIONS_USER_ID) {
@@ -257,6 +276,29 @@ addActionHandler('apiUpdate', (global, actions, update): ActionReturnType => {
         chat,
         message,
       });
+
+      return undefined;
+    }
+
+    case 'updateDialogSnooze': {
+      const { chatId, snoozedUntil, wokeByTimer } = update;
+      const nowSeconds = getServerTime();
+      if (snoozedUntil && snoozedUntil > nowSeconds) {
+        global = setChatSnooze(global, chatId, snoozedUntil);
+        setGlobal(global);
+        updateFolderManager(global);
+        scheduleSnoozeWake(global);
+      } else if (wokeByTimer) {
+        // A repeated update must not wake the chat again
+        if (selectIsChatSnoozed(global, chatId)) {
+          wakeSnoozedChatsByTimer(global, actions, [chatId], nowSeconds);
+        }
+      } else {
+        global = clearChatSnooze(global, chatId);
+        setGlobal(global);
+        updateFolderManager(global);
+        scheduleSnoozeWake(global);
+      }
 
       return undefined;
     }

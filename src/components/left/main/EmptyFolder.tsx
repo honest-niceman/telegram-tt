@@ -17,7 +17,7 @@ import styles from './EmptyFolder.module.scss';
 
 type OwnProps = {
   folderId?: number;
-  folderType: 'all' | 'archived' | 'saved' | 'folder';
+  folderType: 'all' | 'archived' | 'saved' | 'snoozed' | 'folder';
   isUnreadOnly?: boolean;
   foldersDispatch: FolderEditDispatch;
 };
@@ -30,7 +30,7 @@ type StateProps = {
 const ICON_SIZE = 96;
 
 const EmptyFolder = ({
-  chatFolder, animatedEmoji, isUnreadOnly, foldersDispatch,
+  folderType, chatFolder, animatedEmoji, isUnreadOnly, foldersDispatch,
 }: OwnProps & StateProps) => {
   const { openSettingsScreen } = getActions();
   const lang = useLang();
@@ -41,9 +41,17 @@ const EmptyFolder = ({
     openSettingsScreen({ screen: SettingsScreens.FoldersEditFolderFromChatList });
   }, [chatFolder, foldersDispatch]);
 
-  const description = isUnreadOnly
-    ? lang('FilterNoUnreadChatsText')
-    : lang(chatFolder ? 'ChatListEmptyChatListFilterText' : 'ChatEmptyChat');
+  const isSnoozed = folderType === 'snoozed';
+
+  const title = isSnoozed
+    ? lang('SnoozedChatsEmptyTitle')
+    : lang(isUnreadOnly ? 'FilterNoUnreadChats' : 'FilterNoChatsToDisplay');
+
+  const description = isSnoozed
+    ? lang('SnoozedChatsEmptyText')
+    : isUnreadOnly
+      ? lang('FilterNoUnreadChatsText')
+      : lang(chatFolder ? 'ChatListEmptyChatListFilterText' : 'ChatEmptyChat');
 
   return (
     <div className={styles.root}>
@@ -51,7 +59,7 @@ const EmptyFolder = ({
         {animatedEmoji && <AnimatedIconFromSticker sticker={animatedEmoji} size={ICON_SIZE} />}
       </div>
       <h3 className={styles.title} dir="auto">
-        {lang(isUnreadOnly ? 'FilterNoUnreadChats' : 'FilterNoChatsToDisplay')}
+        {title}
       </h3>
       <p className={styles.description} dir="auto">{description}</p>
       {chatFolder && !isUnreadOnly && (
@@ -77,6 +85,6 @@ export default memo(withGlobal<OwnProps>((global, { folderId, folderType }): Com
 
   return {
     chatFolder,
-    animatedEmoji: selectAnimatedEmoji(global, '📂'),
+    animatedEmoji: selectAnimatedEmoji(global, folderType === 'snoozed' ? '⏰' : '📂'),
   };
 })(EmptyFolder));

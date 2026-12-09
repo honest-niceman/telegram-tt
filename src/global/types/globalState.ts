@@ -301,6 +301,12 @@ export type GlobalState = {
     personalChannelIds?: string[];
   };
 
+  snoozedChats: {
+    byChatId: Record<string, number>;
+    wokeAtByChatId: Record<string, number>;
+    wakeOnNewMessages: boolean;
+  };
+
   messages: {
     byChatId: Record<string, {
       byId: Record<number, ApiMessage>;

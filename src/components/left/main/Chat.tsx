@@ -1,5 +1,5 @@
 import {
-  memo, useCallback, useEffect, useMemo,
+  memo, useCallback, useEffect, useMemo, useState,
 } from '../../../lib/teact/teact';
 import { getActions, withGlobal } from '../../../global';
 
@@ -30,6 +30,7 @@ import {
   selectChat,
   selectChatFullInfo,
   selectChatLastMessageInfo,
+  selectChatWokeAt,
   selectCurrentMessageList,
   selectIsCurrentUserFrozen,
   selectIsCurrentUserPremium,
@@ -37,6 +38,7 @@ import {
   selectMonoforumChannel,
   selectNotifyDefaults,
   selectNotifyException,
+  selectSnoozedUntil,
   selectTabState,
   selectTopicsInfo,
   selectUser,
@@ -49,6 +51,8 @@ import { formatCountdown } from '../../../util/dates/duration';
 import { isUserId } from '../../../util/entities/ids';
 import { getChatFolderIds } from '../../../util/folderManager';
 import { createLocationHash } from '../../../util/routing';
+import { getServerTime } from '../../../util/serverTime';
+import { formatSnoozeTime, getSnoozePresetTimestamp } from '../../../util/snooze';
 
 import { useSelectorSignal, useShallowSelector } from '../../../hooks/data/useSelector';
 import useAppLayout from '../../../hooks/useAppLayout';
@@ -66,6 +70,7 @@ import useCommunityMembers from './hooks/useCommunityMembers';
 import useTopicsReadStates from './hooks/useTopicsReadStates';
 
 import Avatar from '../../common/Avatar';
+import CalendarModal from '../../common/CalendarModal.async';
 import DeleteChatModal from '../../common/DeleteChatModal';
 import FullNameTitle from '../../common/FullNameTitle';
 import AutoDeleteIcon from '../../common/icons/AutoDeleteIcon';
@@ -90,6 +95,7 @@ type OwnProps = {
   isPinned?: boolean;
   offsetTop?: number;
   isSavedDialog?: boolean;
+  isSnoozedList?: boolean;
   isPreview?: boolean;
   previewMessageId?: number;
   className?: string;
@@ -107,6 +113,8 @@ type StateProps = {
   topicsInfo?: TopicsInfo;
   readState?: ThreadReadState;
   isMuted?: boolean;
+  snoozedUntil?: number;
+  wokeAt?: number;
   user?: ApiUser;
   isOnline?: boolean;
   draft?: ApiDraft;
@@ -141,6 +149,8 @@ const Chat = ({
   chat,
   monoforumChannel,
   isMuted,
+  snoozedUntil,
+  wokeAt,
   user,
   isOnline,
   offsetTop,
@@ -153,6 +163,7 @@ const Chat = ({
   typingStatusByPeerId,
   communityFullInfo,
   isSavedDialog,
+  isSnoozedList,
   currentUserId,
   isPreview,
   previewMessageId,
@@ -185,6 +196,8 @@ const Chat = ({
     scrollMessageListToBottom,
     openCommunityPanel,
     loadFullCommunity,
+    showNotification,
+    snoozeChat,
   } = getActions();
 
   const lang = useLang();
@@ -205,10 +218,13 @@ const Chat = ({
   const { isMobile } = useAppLayout();
   const [isDeleteModalOpen, openDeleteModal, closeDeleteModal] = useFlag();
   const [isMuteModalOpen, openMuteModal, closeMuteModal] = useFlag();
+  const [isSnoozeModalOpen, openSnoozeModal, closeSnoozeModal] = useFlag();
   const [isChatFolderModalOpen, openChatFolderModal, closeChatFolderModal] = useFlag();
   const [shouldRenderDeleteModal, markRenderDeleteModal, unmarkRenderDeleteModal] = useFlag();
   const [shouldRenderMuteModal, markRenderMuteModal, unmarkRenderMuteModal] = useFlag();
+  const [shouldRenderSnoozeModal, markRenderSnoozeModal, unmarkRenderSnoozeModal] = useFlag();
   const [shouldRenderChatFolderModal, markRenderChatFolderModal, unmarkRenderChatFolderModal] = useFlag();
+  const [snoozeModalRange, setSnoozeModalRange] = useState<{ minAt: number; selectedAt: number } | undefined>();
 
   const { isForum, isForumAsMessages, isMonoforum } = chat || {};
   const isCommunity = Boolean(chat && isChatCommunity(chat));
@@ -368,6 +384,43 @@ const Chat = ({
     updateChatMutedState({ chatId, mutedUntil: UNMUTE_TIMESTAMP });
   });
 
+  const handleSnoozeCustom = useLastCallback(() => {
+    const nowSec = getServerTime();
+    const minAt = (nowSec + 60) * 1000;
+    const defaultSelectedSec = snoozedUntil && snoozedUntil > nowSec + 60
+      ? snoozedUntil
+      : getSnoozePresetTimestamp('in1Hour', nowSec * 1000);
+
+    setSnoozeModalRange({
+      minAt,
+      selectedAt: defaultSelectedSec * 1000,
+    });
+    markRenderSnoozeModal();
+    openSnoozeModal();
+  });
+
+  const handleSnoozeCalendarSubmit = useLastCallback((date: Date) => {
+    const nowSec = getServerTime();
+    const snoozedUntilSec = Math.floor(date.getTime() / 1000);
+    if (snoozedUntilSec <= nowSec) {
+      const nextMinAt = (nowSec + 60) * 1000;
+      setSnoozeModalRange({
+        minAt: nextMinAt,
+        selectedAt: nextMinAt,
+      });
+      showNotification({
+        message: { key: 'SnoozePickFutureTime' },
+      });
+      return;
+    }
+
+    snoozeChat({
+      chatId,
+      snoozedUntil: snoozedUntilSec,
+    });
+    closeSnoozeModal();
+  });
+
   const handleChatFolderChange = useLastCallback(() => {
     markRenderChatFolderModal();
     openChatFolderModal();
@@ -389,11 +442,13 @@ const Chat = ({
     handleDelete,
     handleMute,
     handleUnmute,
+    handleSnoozeCustom,
     handleChatFolderChange,
     handleReport,
     folderId,
     isPinned,
     isMuted,
+    snoozedUntil,
     canChangeFolder,
     isSavedDialog,
     currentUserId,
@@ -549,11 +604,17 @@ const Chat = ({
           />
           {isMuted && !isSavedDialog && <Icon name="muted" />}
           <div className="separator" />
-          {lastMessage && (
+          {isSnoozedList && snoozedUntil ? (
+            <div className="LastMessageMeta">
+              <Icon name="clock" className="snooze-meta-icon" />
+              <span className="time">{formatSnoozeTime(lang, snoozedUntil)}</span>
+            </div>
+          ) : lastMessage && (
             <LastMessageMeta
               message={lastMessage}
               outgoingStatus={!isSavedDialog ? lastMessageOutgoingStatus : undefined}
               draftDate={draft?.date}
+              isWokenFromSnooze={Boolean(wokeAt)}
             />
           )}
         </div>
@@ -599,6 +660,19 @@ const Chat = ({
           onClose={closeMuteModal}
           onCloseAnimationEnd={unmarkRenderMuteModal}
           chatId={chatId}
+        />
+      )}
+      {shouldRenderSnoozeModal && (
+        <CalendarModal
+          isOpen={isSnoozeModalOpen}
+          isFutureMode
+          withTimePicker
+          minAt={snoozeModalRange?.minAt}
+          selectedAt={snoozeModalRange?.selectedAt}
+          submitButtonLabel={lang('Snooze')}
+          onClose={closeSnoozeModal}
+          onCloseAnimationEnd={unmarkRenderSnoozeModal}
+          onSubmit={handleSnoozeCalendarSubmit}
         />
       )}
       {shouldRenderChatFolderModal && (
@@ -653,6 +727,8 @@ export default memo(withGlobal<OwnProps>(
       chat,
       communityFullInfo: isCommunity ? selectChatFullInfo(global, chatId) : undefined,
       isMuted: getIsChatMuted(chat, selectNotifyDefaults(global), selectNotifyException(global, chat.id)),
+      snoozedUntil: selectSnoozedUntil(global, chatId),
+      wokeAt: selectChatWokeAt(global, chatId),
       draft: selectDraft(global, chatId, MAIN_THREAD_ID),
       isSelected,
       isSelectedForum,

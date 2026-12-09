@@ -6,6 +6,7 @@ import { getCurrentTabId } from '../../../util/establishMultitabRole';
 import { createMessageHashUrl } from '../../../util/routing';
 import { addActionHandler, execAfterActions, getGlobal, setGlobal } from '../../index';
 import {
+  clearChatWokeAt,
   closeMiddleSearch,
   exitMessageSelectMode,
   updateChatTranslationTone,
@@ -101,6 +102,7 @@ addActionHandler('processOpenChatOrThread', (global, actions, payload): ActionRe
   }
 
   if (chatId) {
+    global = clearChatWokeAt(global, chatId);
     const chat = selectChat(global, chatId);
 
     if (chat?.isForum && !noForumTopicPanel) {

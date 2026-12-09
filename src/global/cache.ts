@@ -34,6 +34,7 @@ import {
   IS_SCREEN_LOCKED_CACHE_KEY,
   SAVED_FOLDER_ID,
   SHARED_STATE_CACHE_KEY,
+  SNOOZED_FOLDER_ID,
   TON_CURRENCY_CODE,
 } from '../config';
 import { buildColor, serializeColor } from '../lib/color';
@@ -597,6 +598,16 @@ function unsafeMigrateCache(cached: GlobalState, initialState: GlobalState) {
   if (cached.audioPlayer.orderMode === undefined) {
     cached.audioPlayer.orderMode = initialState.audioPlayer.orderMode;
   }
+
+  if (!cached.snoozedChats) {
+    cached.snoozedChats = initialState.snoozedChats;
+  } else {
+    cached.snoozedChats.byChatId ||= {};
+    cached.snoozedChats.wokeAtByChatId ||= {};
+    if (cached.snoozedChats.wakeOnNewMessages === undefined) {
+      cached.snoozedChats.wakeOnNewMessages = initialState.snoozedChats.wakeOnNewMessages;
+    }
+  }
 }
 
 function cloneThemeSettings(themes: Partial<Record<ThemeKey, IThemeSettings>>) {
@@ -696,6 +707,7 @@ function reduceGlobal<T extends GlobalState>(global: T) {
       'aiChatStyleByChatId',
       'walletCurrency',
       'currencyRates',
+      'snoozedChats',
     ]),
     lastIsChatInfoShown: !getIsMobile() ? global.lastIsChatInfoShown : undefined,
     stickers: reduceStickers(global),
@@ -838,6 +850,7 @@ function reduceUsers<T extends GlobalState>(global: T): GlobalState['users'] {
     ...topPeerIds.filter(isUserId),
     ...global.recentlyFoundChatIds?.filter(isUserId) || [],
     ...getOrderedIds(ARCHIVED_FOLDER_ID)?.slice(0, GLOBAL_STATE_CACHE_ARCHIVED_CHAT_LIST_LIMIT).filter(isUserId) || [],
+    ...getOrderedIds(SNOOZED_FOLDER_ID)?.filter(isUserId) || [],
     ...getOrderedIds(ALL_FOLDER_ID)?.filter(isUserId) || [],
     ...global.contactList?.userIds || [],
     // The cached wallet history shows its peers by name
@@ -892,6 +905,7 @@ function reduceChats<T extends GlobalState>(global: T): GlobalState['chats'] {
       .flatMap(({ peer }) => (peer.type === 'channel' ? [peer.channelId] : [])) || [],
     ...global.recentlyFoundChatIds || [],
     ...getOrderedIds(ARCHIVED_FOLDER_ID)?.slice(0, GLOBAL_STATE_CACHE_ARCHIVED_CHAT_LIST_LIMIT) || [],
+    ...getOrderedIds(SNOOZED_FOLDER_ID) || [],
     ...getOrderedIds(ALL_FOLDER_ID) || [],
     ...getOrderedIds(SAVED_FOLDER_ID) || [],
     ...Object.keys(byId),
@@ -965,6 +979,7 @@ function reduceMessages<T extends GlobalState>(global: T): GlobalState['messages
     ...currentUserId ? [currentUserId] : [],
     ...forumPanelChatIds,
     ...getOrderedIds(ALL_FOLDER_ID) || [],
+    ...getOrderedIds(SNOOZED_FOLDER_ID) || [],
     ...getOrderedIds(ARCHIVED_FOLDER_ID)?.slice(0, GLOBAL_STATE_CACHE_ARCHIVED_CHAT_LIST_LIMIT) || [],
     ...Object.entries(global.messages.byChatId)
       .filter(([, { ephemeralById }]) => Object.keys(ephemeralById).length)

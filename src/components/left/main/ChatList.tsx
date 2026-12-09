@@ -14,11 +14,12 @@ import {
   CHAT_HEIGHT_PX,
   CHAT_LIST_SLICE,
   SAVED_FOLDER_ID,
+  SNOOZED_FOLDER_ID,
 } from '../../../config';
 import buildClassName from '../../../util/buildClassName';
 import { getOrderKey, getPinnedChatsCount } from '../../../util/folderManager';
 import resetScroll from '../../../util/resetScroll';
-import { ARCHIVE_ANIMATION_ID } from './hooks';
+import { ARCHIVE_ANIMATION_ID, SNOOZED_ANIMATION_ID } from './hooks';
 
 import usePeerStoriesPolling from '../../../hooks/polling/usePeerStoriesPolling';
 import useTopOverscroll from '../../../hooks/scroll/useTopOverscroll';
@@ -38,10 +39,11 @@ import Archive from './Archive';
 import Chat from './Chat';
 import EmptyFolder from './EmptyFolder';
 import ChatListPanes from './panes/ChatListPanes';
+import SnoozedChatsRow from './SnoozedChatsRow';
 
 type OwnProps = {
   className?: string;
-  folderType: 'all' | 'archived' | 'saved' | 'folder';
+  folderType: 'all' | 'archived' | 'saved' | 'snoozed' | 'folder';
   folderId?: number;
   isUnreadOnly?: boolean;
   isActive: boolean;
@@ -62,6 +64,8 @@ type OwnProps = {
 };
 
 const INTERSECTION_THROTTLE = 200;
+// Minimized Archive renders at 32px while reserving ARCHIVE_MINIMIZED_HEIGHT (36px)
+const ARCHIVE_MINIMIZED_GAP_PX = ARCHIVE_MINIMIZED_HEIGHT - 32;
 
 const ChatList = ({
   className,
@@ -98,24 +102,33 @@ const ChatList = ({
   const isArchived = folderType === 'archived';
   const isAllFolder = folderType === 'all';
   const isSaved = folderType === 'saved';
+  const isSnoozed = folderType === 'snoozed';
   const resolvedFolderId = (
-    isAllFolder ? ALL_FOLDER_ID : isArchived ? ARCHIVED_FOLDER_ID : isSaved ? SAVED_FOLDER_ID : folderId!
+    isAllFolder ? ALL_FOLDER_ID
+      : isArchived ? ARCHIVED_FOLDER_ID
+        : isSaved ? SAVED_FOLDER_ID
+          : isSnoozed ? SNOOZED_FOLDER_ID
+            : folderId!
   );
 
   const shouldDisplayArchive = isAllFolder && canDisplayArchive && archiveSettings;
 
   const folderOrderedIds = useFolderManagerForOrderedIds(resolvedFolderId);
   const unreadOrderedIds = useFolderManagerForUnreadOrderedIds(resolvedFolderId, !isUnreadOnly);
+  const snoozedOrderedIds = useFolderManagerForOrderedIds(SNOOZED_FOLDER_ID, !isAllFolder);
   const orderedIds = isUnreadOnly ? unreadOrderedIds : folderOrderedIds;
   usePeerStoriesPolling(orderedIds);
+
+  const shouldDisplaySnoozed = isAllFolder && Boolean(snoozedOrderedIds?.length);
 
   const chatsHeight = (orderedIds?.length || 0) * CHAT_HEIGHT_PX;
   const archiveHeight = shouldDisplayArchive
     ? archiveSettings?.isMinimized ? ARCHIVE_MINIMIZED_HEIGHT : CHAT_HEIGHT_PX : 0;
+  const snoozedHeight = shouldDisplaySnoozed ? CHAT_HEIGHT_PX : 0;
 
   const {
     orderDiffById, shiftDiff, getAnimationType, onReorderAnimationEnd: onReorderAnimationEnd,
-  } = useOrderDiff(orderedIds, panesHeight);
+  } = useOrderDiff(orderedIds, panesHeight + archiveHeight + snoozedHeight);
 
   const chatListSlice = noVirtualization
     ? Math.max(CHAT_LIST_SLICE, orderedIds?.length || 0)
@@ -140,23 +153,33 @@ const ChatList = ({
     openChatByNumber: (e: KeyboardEvent) => {
       const [, digit] = e.code.match(/Digit(\d)/) || [];
       const isArchiveInList = shouldDisplayArchive && archiveSettings && !archiveSettings.isMinimized;
+      const isSnoozedInList = shouldDisplaySnoozed;
 
-      const shift = isArchiveInList ? -1 : 0;
+      const shift = (isArchiveInList ? -1 : 0) + (isSnoozedInList ? -1 : 0);
       const position = Number(digit) + shift - 1;
 
-      if (isArchiveInList && position === -1) {
+      if (isArchiveInList && position === shift) {
         if (!isMainList) return false;
 
         openLeftColumnContent({ contentKey: LeftColumnContent.Archived });
         return true;
       }
 
-      if (position > orderedIds.length - 1) return false;
+      if (isSnoozedInList && position === -1) {
+        if (!isMainList) return false;
+
+        openLeftColumnContent({ contentKey: LeftColumnContent.Snoozed });
+        return true;
+      }
+
+      if (position < 0 || position > orderedIds.length - 1) return false;
 
       openChat({ id: orderedIds[position], shouldReplaceHistory: true });
       return true;
     },
-  } : undefined), [archiveSettings, isActive, isMainList, isSaved, orderedIds, shouldDisplayArchive]));
+  } : undefined), [
+    archiveSettings, isActive, isMainList, isSaved, orderedIds, shouldDisplayArchive, shouldDisplaySnoozed,
+  ]));
 
   const { observe } = useIntersectionObserver({
     rootRef: containerRef,
@@ -165,6 +188,12 @@ const ChatList = ({
 
   const handleArchivedClick = useLastCallback(() => {
     openLeftColumnContent({ contentKey: LeftColumnContent.Archived });
+    closeForumPanel();
+    closeCommunityPanel();
+  });
+
+  const handleSnoozedClick = useLastCallback(() => {
+    openLeftColumnContent({ contentKey: LeftColumnContent.Snoozed });
     closeForumPanel();
     closeCommunityPanel();
   });
@@ -181,7 +210,7 @@ const ChatList = ({
     containerRef,
     onOverscroll: handleShowStoryRibbon,
     onReset: handleHideStoryRibbon,
-    isDisabled: isSaved,
+    isDisabled: isSaved || isSnoozed,
     isOverscrolled: isStoryRibbonShown,
   });
 
@@ -196,16 +225,17 @@ const ChatList = ({
       const isPinned = pinnedIds ? pinnedIds.has(id) : viewportOffset + i < pinnedCount;
       const offsetTop = noAbsolutePositioning
         ? undefined
-        : panesHeight + archiveHeight + (viewportOffset + i) * CHAT_HEIGHT_PX;
+        : panesHeight + archiveHeight + snoozedHeight + (viewportOffset + i) * CHAT_HEIGHT_PX;
 
       return (
         <Chat
           key={id}
-          teactOrderKey={isPinned ? i : getOrderKey(id, isSaved)}
+          teactOrderKey={isPinned ? i : getOrderKey(id, isSaved, isSnoozed)}
           chatId={id}
           isPinned={isPinned}
           folderId={folderId}
           isSavedDialog={isSaved}
+          isSnoozedList={isSnoozed}
           animationType={getAnimationType(id)}
           orderDiff={orderDiffById[id]}
           shiftDiff={shiftDiff}
@@ -219,14 +249,14 @@ const ChatList = ({
     });
   }
 
-  const totalHeight = chatsHeight + archiveHeight + panesHeight;
+  const totalHeight = chatsHeight + archiveHeight + snoozedHeight + panesHeight;
 
   return (
     <InfiniteScroll
       className={buildClassName('chat-list custom-scroll', isForumPanelOpen && 'forum-panel-open', className)}
       ref={containerRef}
       items={viewportIds}
-      itemSelector=".ListItem:not(.chat-item-archive)"
+      itemSelector=".ListItem:not(.chat-item-archive):not(.chat-item-snoozed)"
       preloadBackwards={CHAT_LIST_SLICE}
       withAbsolutePositioning={!noAbsolutePositioning}
       maxHeight={!noAbsolutePositioning ? totalHeight : undefined}
@@ -236,7 +266,7 @@ const ChatList = ({
       onLoadMore={getMore}
       onScroll={onScroll}
     >
-      {!isSaved && (
+      {!isSaved && !isSnoozed && (
         <ChatListPanes
           key="panes"
           noBanners={!isAllFolder}
@@ -251,6 +281,14 @@ const ChatList = ({
           onClick={handleArchivedClick}
           animationType={getAnimationType(ARCHIVE_ANIMATION_ID)}
           offsetTop={panesHeight}
+        />
+      )}
+      {shouldDisplaySnoozed && (
+        <SnoozedChatsRow
+          key="snoozed"
+          onClick={handleSnoozedClick}
+          animationType={getAnimationType(SNOOZED_ANIMATION_ID)}
+          offsetTop={panesHeight + (shouldDisplayArchive && archiveSettings.isMinimized ? ARCHIVE_MINIMIZED_GAP_PX : 0)}
         />
       )}
       {viewportIds?.length ? (

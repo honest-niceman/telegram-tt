@@ -14,6 +14,7 @@ import {
 import { selectChatFullInfo } from '../selectors';
 import { clearEphemeralMessages } from './messages';
 import { deleteMessageWidgetStorage } from './messageWidgetStorage';
+import { clearChatSnooze, clearChatWokeAt } from './snooze';
 import { updateThreadInfoLastMessageId } from './threads';
 import { removeUnreadCount } from './unreadCounters';
 
@@ -419,6 +420,11 @@ export function removeChatFromChatLists<T extends GlobalState>(
   chatLists.forEach((listType) => {
     global = replaceChatListIds(global, listType, global.chats.listIds[listType]?.filter((id) => id !== chatId));
   });
+
+  if (type === 'all') {
+    global = clearChatSnooze(global, chatId);
+    global = clearChatWokeAt(global, chatId);
+  }
 
   return global;
 }
