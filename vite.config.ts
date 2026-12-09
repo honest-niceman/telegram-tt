@@ -179,8 +179,9 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
   }
 
   const shouldCollectWorkerReportBundles = bundleStatsVisualizerValue === '1' || bundleStatsValue === '1';
+  const isMockedClient = appEnv !== 'production' && env.APP_MOCKED_CLIENT === '1';
 
-  if (appEnv !== 'test' && (!telegramApiId || !telegramApiHash)) {
+  if (appEnv !== 'test' && !isMockedClient && (!telegramApiId || !telegramApiHash)) {
     throw new Error('Missing required Telegram API credentials');
   }
 
@@ -196,6 +197,7 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => {
     TG_TELEGRAM_API_HASH: telegramApiHash,
     TG_VAPID_KEY: env.VAPID_KEY || '',
     TG_TEST_SESSION: env.TEST_SESSION || '',
+    TG_APP_MOCKED_CLIENT: isMockedClient ? '1' : '',
   });
 
   return {

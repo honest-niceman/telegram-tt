@@ -15,6 +15,8 @@ import generateUniqueId from '../../../util/generateUniqueId';
 import { ACCOUNT_SLOT, DATA_BROADCAST_CHANNEL_NAME } from '../../../util/multiaccount';
 import { pause, throttleWithTickEnd } from '../../../util/schedulers';
 
+type MockApiModule = typeof import('../../../dev/mockApi');
+
 type RequestState = {
   messageId: string;
   resolve: AnyToVoidFunction;
@@ -31,6 +33,7 @@ const API_DESTROY_TIMEOUT_MS = 3000; // 3 sec
 const NO_QUEUE_BEFORE_INIT = new Set(['destroy']);
 
 let worker: Worker | undefined;
+let mockApiPromise: Promise<MockApiModule> | undefined;
 
 const requestStates = new Map<string, RequestState>();
 const requestStatesByCallback = new Map<AnyToVoidFunction, RequestState>();
@@ -73,6 +76,27 @@ let isInited = false;
 
 export function initApi(onUpdate: OnApiUpdate, initialArgs: ApiInitialArgs) {
   updateCallback = onUpdate;
+
+  if (import.meta.env.TG_APP_MOCKED_CLIENT === '1') {
+    mockApiPromise ??= import('../../../dev/mockApi');
+    return mockApiPromise.then(({ initMockApi }) => initMockApi(onUpdate)).then(() => {
+      isInited = true;
+
+      apiRequestsQueue.forEach((request) => {
+        callApi(request.fnName, ...request.args)
+          .then(request.deferred.resolve)
+          .catch(request.deferred.reject);
+      });
+      apiRequestsQueue = [];
+
+      localApiRequestsQueue.forEach((request) => {
+        callApiLocal(request.fnName, ...request.args)
+          .then(request.deferred.resolve)
+          .catch(request.deferred.reject);
+      });
+      localApiRequestsQueue = [];
+    });
+  }
 
   if (!isMasterTab) {
     initApiOnMasterTab(initialArgs);
@@ -204,6 +228,10 @@ export function callApiOnMasterTab(payload: any) {
 }
 
 export function setShouldEnableDebugLog(value: boolean) {
+  if (import.meta.env.TG_APP_MOCKED_CLIENT === '1') {
+    return Promise.resolve();
+  }
+
   return makeRequest({
     type: 'toggleDebugMode',
     isEnabled: value,
@@ -217,6 +245,11 @@ export function setShouldEnableDebugLog(value: boolean) {
 export function callApiLocal<T extends keyof Methods>(
   fnName: T, ...args: MethodArgs<T>
 ): EnsurePromise<MethodResponse<T>> {
+  if (import.meta.env.TG_APP_MOCKED_CLIENT === '1') {
+    mockApiPromise ??= import('../../../dev/mockApi');
+    return mockApiPromise.then(({ callMockApi }) => callMockApi(fnName, args)) as EnsurePromise<MethodResponse<T>>;
+  }
+
   if (!isInited) {
     if (NO_QUEUE_BEFORE_INIT.has(fnName)) {
       return Promise.resolve(undefined) as EnsurePromise<MethodResponse<T>>;
@@ -261,6 +294,11 @@ export function callApiLocal<T extends keyof Methods>(
 }
 
 export function callApi<T extends keyof Methods>(fnName: T, ...args: MethodArgs<T>): EnsurePromise<MethodResponse<T>> {
+  if (import.meta.env.TG_APP_MOCKED_CLIENT === '1') {
+    mockApiPromise ??= import('../../../dev/mockApi');
+    return mockApiPromise.then(({ callMockApi }) => callMockApi(fnName, args)) as EnsurePromise<MethodResponse<T>>;
+  }
+
   if (!isInited && isMasterTab) {
     if (NO_QUEUE_BEFORE_INIT.has(fnName)) {
       return Promise.resolve(undefined) as EnsurePromise<MethodResponse<T>>;

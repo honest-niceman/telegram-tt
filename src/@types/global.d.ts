@@ -18,6 +18,7 @@ interface ImportMetaEnv {
   readonly TG_TELEGRAM_API_ID?: string;
   readonly TG_TEST_SESSION?: string;
   readonly TG_VAPID_KEY?: string;
+  readonly TG_APP_MOCKED_CLIENT?: string;
 }
 
 declare namespace React {
@@ -186,9 +187,23 @@ interface EyeDropper {
   open(): Promise<ColorSelectionResult>;
 }
 
+interface SnoozeDemoChatSummary {
+  id: string;
+  title: string;
+  isMuted: boolean;
+  isArchived: boolean;
+  unreadCount: number;
+}
+
+interface SnoozeDemoApi {
+  receiveMessage: (chatId: string, text: string, options?: { isOutgoing?: boolean }) => void;
+  listChats: () => SnoozeDemoChatSummary[];
+}
+
 interface Window {
   readonly documentPictureInPicture?: DocumentPictureInPicture;
   readonly EyeDropper?: new () => EyeDropper;
+  __snoozeDemo?: SnoozeDemoApi;
 }
 
 interface HTMLElement {
